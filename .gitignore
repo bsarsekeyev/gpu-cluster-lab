@@ -2,3 +2,6 @@ results/
 *.log
 .DS_Store
 var/
+
+# local agent guidance — not part of the published project
+CLAUDE.md
