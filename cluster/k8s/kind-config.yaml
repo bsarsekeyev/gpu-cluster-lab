@@ -1,0 +1,27 @@
+# A multi-node kind cluster: one control plane, two workers.
+#
+# Multi-node on purpose. A single-node kind cluster can't demonstrate scheduling — with one
+# node every pod lands there and the scheduler never makes a decision. Two workers means
+# node selectors, anti-affinity, and "why did this pod land here" become real questions.
+#
+# This is also the half of the story that connects to Nebius's Soperator: Slurm running ON
+# Kubernetes. The Slurm cluster in ../slurm is the HPC scheduler; this is the container
+# orchestration underneath it.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lab
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    extraPortMappings:
+      # Grafana, port-forwarded out of the VM so the dashboard is reachable from the host.
+      - containerPort: 30300
+        hostPort: 30300
+        protocol: TCP
+  - role: worker
+  - role: worker

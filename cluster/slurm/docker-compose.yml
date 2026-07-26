@@ -1,0 +1,66 @@
+# The lab cluster: one controller + three workers, sharing a volume and a munge key.
+#
+# `container_name` is load-bearing — Slurm resolves nodes by hostname, and slurm.conf
+# declares NodeName=c[1-3]. If these names drift from that file, slurmctld will report the
+# nodes as UNKNOWN forever and no job will ever schedule.
+
+x-node: &node
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: slurm-lab:latest
+  networks: [lab]
+  volumes:
+    - shared:/shared
+    # Bind-mounted so a job script can be edited without rebuilding the image.
+    - ../../jobs:/jobs:ro
+  # Slurm's authentication is time-sensitive; a large clock skew between containers causes
+  # munge to reject credentials. They share the host clock here, but this is the usual
+  # first suspect when a real cluster starts failing auth.
+  environment:
+    - TZ=UTC
+
+services:
+  slurmctld:
+    <<: *node
+    container_name: slurmctld
+    hostname: slurmctld
+    command: ["controller"]
+    ports:
+      - "6817:6817"
+
+  c1:
+    <<: *node
+    container_name: c1
+    hostname: c1
+    command: ["worker"]
+    depends_on: [slurmctld]
+    # 2 CPUs and ~1.5 GB each, matching slurm.conf. The memory cap is what makes the
+    # FSDP sharding demo real: a model that genuinely will not fit in one worker.
+    cpus: 2.0
+    mem_limit: 1500m
+
+  c2:
+    <<: *node
+    container_name: c2
+    hostname: c2
+    command: ["worker"]
+    depends_on: [slurmctld]
+    cpus: 2.0
+    mem_limit: 1500m
+
+  c3:
+    <<: *node
+    container_name: c3
+    hostname: c3
+    command: ["worker"]
+    depends_on: [slurmctld]
+    cpus: 2.0
+    mem_limit: 1500m
+
+networks:
+  lab:
+    driver: bridge
+
+volumes:
+  shared:
