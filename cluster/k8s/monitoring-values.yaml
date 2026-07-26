@@ -1,0 +1,48 @@
+# Helm values for kube-prometheus-stack on the kind cluster.
+#
+# Trimmed hard on purpose: the default chart assumes a real cluster with persistent volumes
+# and comfortable memory, and will not schedule inside a laptop VM. Everything disabled
+# below is disabled because it either needs hardware kind doesn't have (etcd/scheduler
+# metrics are not scrapeable on a kind control plane) or because it costs memory that the
+# Slurm cluster needs.
+
+grafana:
+  adminPassword: lab
+  service:
+    type: NodePort
+    nodePort: 30300          # matches the extraPortMapping in kind-config.yaml
+  persistence:
+    enabled: false           # dashboards are declarative; nothing worth persisting
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits:   { memory: 256Mi }
+
+prometheus:
+  prometheusSpec:
+    retention: 2h            # a demo cluster; long retention is wasted disk
+    scrapeInterval: 15s
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits:   { memory: 900Mi }
+    storageSpec: {}          # emptyDir — no PVC provisioner worth configuring here
+
+alertmanager:
+  enabled: false             # nothing to page
+
+# kind's control plane doesn't expose these on scrapeable endpoints, so leaving them on
+# produces permanently-failing targets that make the dashboard look broken.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+# node-exporter and kube-state-metrics stay ON: they provide the per-node CPU and memory
+# series that make the cluster's actual utilisation visible, which is the whole point.
+nodeExporter:
+  enabled: true
+kubeStateMetrics:
+  enabled: true

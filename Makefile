@@ -37,3 +37,29 @@ logs:            ## tail the most recent job output
 
 clean:
 	docker exec slurmctld bash -c 'rm -f /shared/slurm-*.out /shared/results/*.json' || true
+
+# ---- Kubernetes side -------------------------------------------------------
+
+.PHONY: k8s-up k8s-down k8s-monitoring grafana k8s-status
+
+k8s-up:          ## multi-node kind cluster (single-node can't demonstrate scheduling)
+	kind create cluster --config cluster/k8s/kind-config.yaml
+	kubectl cluster-info --context kind-lab
+
+k8s-monitoring:  ## Prometheus + Grafana, trimmed to fit a laptop VM
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+	helm repo update
+	helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+		--namespace monitoring --create-namespace \
+		--values cluster/k8s/monitoring-values.yaml --wait --timeout 10m
+
+grafana:         ## http://localhost:30300  (admin / lab)
+	@echo "Grafana: http://localhost:30300  user=admin password=lab"
+	@kubectl -n monitoring get svc monitoring-grafana
+
+k8s-status:
+	kubectl get nodes -o wide
+	kubectl -n monitoring get pods
+
+k8s-down:
+	kind delete cluster --name lab
