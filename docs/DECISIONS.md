@@ -57,8 +57,13 @@ like a munged startup failure rather than a permissions problem.
 **Why:** submitting all three at once lets backfill run the 1-node and 2-node jobs
 concurrently — together they fit the cluster — so they contend for the same six host cores.
 **Measured impact:** the contended single-node baseline was 13% low, which overstated
-3-node efficiency by **11 points** (94% vs the honest 83%). The comment in the script had
-claimed the runs were serial the whole time; they were not.
+3-node efficiency by **11 points** — 94% contended, against 83% and 81% on two subsequent
+serialized runs. The comment in the script had claimed the runs were serial the whole time;
+they were not.
+**Run-to-run variance:** those two serialized runs differ by 2 points, so that is the noise
+floor on a shared laptop VM. It is well below the 11-point measurement error, which is the
+point — but any single number here should be read as ±2, and the README table reports one
+run rather than an average.
 
 ## D8 — ZeRO-1 rather than FSDP, and constants measured rather than derived
 

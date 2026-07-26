@@ -89,9 +89,14 @@ to reclaim on real hardware.
 The first version of this study submitted all three jobs at once. Slurm's backfill scheduler
 ran the 1-node and 2-node jobs **side by side** — together they fit the cluster — so they
 contended for the same six host cores. The single-node baseline came out 13% low, which
-**overstated 3-node efficiency by 11 points** (94% instead of 83%). `scaling.sh` now chains
-the jobs with `--dependency=afterany` so each has the machine to itself. Same code, same
-cluster; the only change is the measurement discipline.
+**overstated 3-node efficiency by 11 points**: 94% contended, versus 83% and 81% on two
+subsequent serialized runs. `scaling.sh` now chains the jobs with `--dependency=afterany` so
+each has the machine to itself. Same code, same cluster; the only change is measurement
+discipline.
+
+Read the table as ±2 points — that is the run-to-run spread of the two serialized runs on a
+shared laptop VM, and this table reports one run rather than an average. Which is the honest
+framing: the noise floor is ~2 points, and the methodology error was 11.
 
 ### Optimizer-state sharding — a model that fits only when split
 
