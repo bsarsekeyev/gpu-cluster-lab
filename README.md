@@ -69,12 +69,74 @@ here, which is fine for a disposable lab and wrong for anything real — in prod
 distributed as a secret and never lives in an image layer. Clock skew between nodes breaks
 authentication too, and is the usual first suspect when a working cluster starts failing.
 
-## Status
+## Results
 
-Built and reviewed; **the measured results below are pending the first full run.** Nothing
-is reported here until it has actually been run and recorded — see `docs/DECISIONS.md` D4.
+All measured on this cluster: 3 workers × 2 CPUs, 1.5 GB each, gloo over TCP.
+Raw JSON in `docs/results/`.
 
-- [ ] scaling table (samples/sec at 1 → 2 → 3 nodes, with efficiency vs linear)
-- [ ] elastic restart: worker killed mid-job, detected, requeued, rejoined
-- [ ] FSDP memory demo: per-worker memory with and without sharding
+### Scaling — and why the runs are serialized
+
+| nodes | samples/sec | per node | speedup | efficiency |
+|---|---|---|---|---|
+| 1 | 44.4 | 44.4 | 1.00× | 100% |
+| 2 | 76.6 | 38.3 | 1.73× | 86% |
+| 3 | 107.5 | 35.8 | 2.42× | **81%** |
+
+The efficiency column is the interesting one: **~19% of the theoretical speedup is lost to
+gradient all-reduce over TCP.** That gap is exactly what NCCL over NVLink/InfiniBand exists
+to reclaim on real hardware.
+
+The first version of this study submitted all three jobs at once. Slurm's backfill scheduler
+ran the 1-node and 2-node jobs **side by side** — together they fit the cluster — so they
+contended for the same six host cores. The single-node baseline came out 13% low, which
+**overstated 3-node efficiency by 11 points** (94% instead of 83%). `scaling.sh` now chains
+the jobs with `--dependency=afterany` so each has the machine to itself. Same code, same
+cluster; the only change is the measurement discipline.
+
+### Optimizer-state sharding — a model that fits only when split
+
+Same 60.3M-parameter model, same three workers, same 1.5 GB cap:
+
+| mode | optimizer state | outcome | peak RSS / rank |
+|---|---|---|---|
+| DDP | replicated on every rank | **SIGKILL — OOM** | > 1500 MB |
+| ZeRO-1 | sharded across 3 ranks | **survived** | **1256 MB** |
+
+Measured per-parameter cost, from running both modes at 25.2M params against a 323 MB
+runtime floor: **DDP 22.96 bytes/param, ZeRO-1 16.72** — a real saving of 6.2, against the
+5.33 theory predicts from splitting Adam's 8 bytes three ways.
+
+Worth stating plainly: the textbook figure (4 weights + 4 gradients + 8 Adam = 16
+bytes/param) **under-predicted actual usage by ~40%**, because it ignores DDP's flat
+all-reduce bucket, ZeRO's broadcast buffers, and the Python/torch/gloo floor. Sizing this
+demo from theory failed three times before the constants were measured directly.
+
+**This is ZeRO stage 1, not FSDP** — deliberately. PyTorch's FSDP refuses to initialise
+without a non-CPU accelerator (`FSDP needs a non-CPU accelerator device`), and Docker on
+macOS has no GPU passthrough, so stages 2 and 3 are not runnable here at all.
+`ZeroRedundancyOptimizer` shards optimizer state over gloo on CPU and demonstrates the same
+memory principle honestly.
+
+### Node failure and recovery
+
+A 3-node job was running; `docker kill c3` from the host:
+
+```
+c3 → down*          Slurm detects the dead node after SlurmdTimeout (30s)
+job  R → PD         allocation fails, job requeued (--requeue)
+c1, c2 → idle       the survivors are released back to the pool
+docker start c3     node rejoins unaided (ReturnToService=2)
+job  PD → R c[1-3]  requeued job picks up all three nodes and resumes
+```
+
+The distinction that matters: **the scheduler recovered, the training job did not.** Slurm
+requeued and restarted the job from the beginning. A plain DDP job is not elastic — gloo's
+process group is fixed at rendezvous, so losing a rank kills it. True elasticity needs
+torchrun's c10d rendezvous with `--max-restarts` and a min/max node range so surviving ranks
+re-form a group. People conflate those two layers constantly.
+
+## Still to run
+
 - [ ] kind + Helm + Prometheus/Grafana dashboard
+- [ ] Slurm-on-Kubernetes (slurmd as a DaemonSet) — the Soperator parallel
+- [ ] two-node cluster across real machines — see `docs/TWO-NODE-CLUSTER.md`

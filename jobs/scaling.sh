@@ -13,14 +13,24 @@ RESULTS=/shared/results
 mkdir -p "$RESULTS"
 rm -f "$RESULTS"/ddp_ws*.json
 
+# Chained with --dependency=afterany so each run has the machine to itself.
+#
+# Submitting all three at once does NOT achieve this: Slurm's backfill scheduler will
+# happily run the 1-node and 2-node jobs side by side, because together they fit the
+# cluster. They then contend for the same 6 host cores, the single-node baseline is
+# depressed, and every speedup computed against it is overstated. The dependency chain is
+# what makes the numbers mean what the table says they mean.
+PREV=""
 for N in 1 2 3; do
   echo "== submitting world_size=$N =="
-  sbatch --nodes="$N" --job-name="ddp$N" /jobs/train_ddp.sbatch "$STEPS" "$BATCH"
+  DEP=""
+  [ -n "$PREV" ] && DEP="--dependency=afterany:$PREV"
+  PREV=$(sbatch --parsable $DEP --nodes="$N" --job-name="ddp$N" \
+                /jobs/train_ddp.sbatch "$STEPS" "$BATCH")
+  echo "   job $PREV ${DEP:+(waits for the previous)}"
 done
 
 echo "== waiting for the queue to drain =="
-# Serially, on purpose: concurrent jobs would contend for the same cores and every
-# throughput number would be measuring contention rather than scaling.
 while squeue -h -o "%i" | grep -q .; do
   squeue -h -o "  %.6i %.9P %.8j %.2t %.10M %.6D %R" || true
   sleep 5
